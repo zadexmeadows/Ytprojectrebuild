@@ -1,0 +1,336 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StreamStatus {
+  pending
+  capturing
+  paused
+  retrying
+  ended
+  stopped
+  failed
+}
+
+enum MessageType {
+  text
+  paid
+  membership
+  milestone
+  moderation
+  system
+  unknown
+}
+
+enum CaptureSessionStatus {
+  starting
+  active
+  paused
+  ended
+  failed
+  stopped
+}
+
+enum CaptureLogLevel {
+  debug
+  info
+  warn
+  error
+}
+
+enum ExportType {
+  full_stream
+  filtered_chat
+  user_chat
+  date_range
+  conversation_session
+}
+
+enum ExportFormat {
+  pdf
+  csv
+  xlsx
+  json
+}
+
+enum ExportStatus {
+  queued
+  processing
+  completed
+  failed
+  deleted
+}
+
+enum NotificationStatus {
+  queued
+  sent
+  failed
+  skipped
+}
+
+enum SystemEventSeverity {
+  info
+  warning
+  error
+}
+
+model AdminUser {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  name               String
+  passwordHash       String
+  isActive           Boolean   @default(true)
+  passwordChangedAt  DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  streamsCreated     Stream[]      @relation("StreamCreator")
+  exportJobsCreated  ExportJob[]   @relation("ExportCreator")
+  auditLogs          AuditLog[]
+
+  @@index([email])
+}
+
+model Stream {
+  id                    String       @id @default(cuid())
+  videoId               String       @unique
+  title                 String?
+  channelName           String?
+  thumbnailUrl          String?
+  status                StreamStatus @default(pending)
+  messageCount          Int          @default(0)
+  paidMessageCount      Int          @default(0)
+  lastMessageAt         DateTime?
+  lastCaptureStartedAt  DateTime?
+  lastCaptureStoppedAt  DateTime?
+  lastError             String?
+  recoveryAttempts      Int          @default(0)
+  nextRetryAt           DateTime?
+  createdByUserId       String?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  createdBy       AdminUser?       @relation("StreamCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  messages        ChatMessage[]
+  captureSessions CaptureSession[]
+  captureLogs     CaptureLog[]
+  exportJobs      ExportJob[]
+
+  @@index([status])
+  @@index([lastMessageAt])
+  @@index([createdAt])
+}
+
+model ChatAuthor {
+  id             String    @id @default(cuid())
+  channelId      String    @unique
+  displayName    String
+  avatarUrl      String?
+  firstSeenAt    DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  messageCount   Int       @default(0)
+  isExcluded     Boolean   @default(false)
+  excludedReason String?
+  excludedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  messages ChatMessage[]
+
+  @@index([displayName])
+  @@index([lastSeenAt])
+  @@index([isExcluded])
+}
+
+model ChatMessage {
+  id              String      @id @default(cuid())
+  externalId      String?
+  streamId        String
+  authorId        String?
+  authorChannelId String?
+  authorName      String
+  authorAvatarUrl String?
+  messageType     MessageType @default(text)
+  text            String
+  textSearch      Unsupported("tsvector")?
+  amountMicros    BigInt?
+  currency        String?
+  badges          Json?
+  rawPayload      Json?
+  observedAt      DateTime?
+  capturedAt      DateTime    @default(now())
+  createdAt       DateTime    @default(now())
+
+  stream Stream      @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  author ChatAuthor? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@unique([streamId, externalId])
+  @@index([streamId, capturedAt])
+  @@index([authorId, capturedAt])
+  @@index([authorChannelId])
+  @@index([messageType])
+  @@index([capturedAt])
+}
+
+model CaptureSession {
+  id               String               @id @default(cuid())
+  streamId         String
+  workerId         String
+  status           CaptureSessionStatus @default(starting)
+  startedAt        DateTime             @default(now())
+  pausedAt         DateTime?
+  endedAt          DateTime?
+  lastHeartbeatAt  DateTime?
+  messagesCaptured Int                  @default(0)
+  errorCode        String?
+  errorMessage     String?
+
+  stream Stream       @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  logs   CaptureLog[]
+
+  @@index([streamId, startedAt])
+  @@index([workerId])
+  @@index([status])
+  @@index([lastHeartbeatAt])
+}
+
+model CaptureLog {
+  id               String          @id @default(cuid())
+  streamId         String?
+  captureSessionId String?
+  workerId         String?
+  level            CaptureLogLevel
+  code             String
+  message          String
+  details          Json?
+  createdAt        DateTime        @default(now())
+
+  stream         Stream?         @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  captureSession CaptureSession? @relation(fields: [captureSessionId], references: [id], onDelete: SetNull)
+
+  @@index([streamId, createdAt])
+  @@index([captureSessionId])
+  @@index([level, createdAt])
+  @@index([code])
+}
+
+model ExportJob {
+  id              String       @id @default(cuid())
+  type            ExportType
+  format          ExportFormat
+  status          ExportStatus @default(queued)
+  filters         Json
+  progress        Int?
+  totalRows       Int?
+  fileName        String?
+  filePath        String?
+  fileSizeBytes   BigInt?
+  errorMessage    String?
+  createdByUserId String
+  streamId        String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  failedAt        DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  createdBy AdminUser @relation("ExportCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  stream    Stream?   @relation(fields: [streamId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([createdByUserId])
+  @@index([streamId])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+}
+
+model PushDevice {
+  id        String   @id @default(cuid())
+  endpoint  String   @unique
+  label     String?
+  token     String?
+  userAgent String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  notificationEvents NotificationEvent[]
+
+  @@index([isActive])
+}
+
+model NotificationEvent {
+  id           String             @id @default(cuid())
+  deviceId     String?
+  title        String
+  body         String
+  data         Json?
+  status       NotificationStatus @default(queued)
+  errorMessage String?
+  sentAt       DateTime?
+  createdAt    DateTime           @default(now())
+
+  device PushDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model SavedFilter {
+  id        String   @id @default(cuid())
+  name      String
+  area      String
+  filters   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([area])
+  @@unique([area, name])
+}
+
+model SystemEvent {
+  id        String              @id @default(cuid())
+  severity  SystemEventSeverity
+  source    String
+  title     String
+  message   String
+  details   Json?
+  createdAt DateTime            @default(now())
+  resolvedAt DateTime?
+
+  @@index([severity, createdAt])
+  @@index([source, createdAt])
+  @@index([resolvedAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  action      String
+  entityType  String?
+  entityId    String?
+  ipAddress   String?
+  userAgent   String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  actor AdminUser? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

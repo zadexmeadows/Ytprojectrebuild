@@ -1,0 +1,36 @@
+{
+  "name": "ytprojectrebuild",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Single-admin desktop YouTube live chat intelligence system.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,worker,web -c cyan,magenta,green \"npm run dev -w @ytproject/api\" \"npm run dev -w @ytproject/worker\" \"npm run dev -w @ytproject/web\"",
+    "build": "npm run build -ws",
+    "typecheck": "npm run typecheck -ws",
+    "lint": "npm run lint -ws --if-present",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,css,prisma,yml,yaml}\"",
+    "db:generate": "npm run db:generate -w @ytproject/db",
+    "db:migrate": "npm run db:migrate -w @ytproject/db",
+    "db:push": "npm run db:push -w @ytproject/db",
+    "db:seed": "npm run db:seed -w @ytproject/db",
+    "db:studio": "npm run db:studio -w @ytproject/db",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down",
+    "docker:reset": "docker compose down -v"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.1.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20.18.0",
+    "npm": ">=10.0.0"
+  }
+}
